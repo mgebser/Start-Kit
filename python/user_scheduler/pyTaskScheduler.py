@@ -27,10 +27,9 @@ class pyTaskScheduler:
         self.plan_calls = 0 # track number of calls to plan function
         self.clingo_free_agents = set() # for reproducing default schedule(s)
         self.clingo_free_tasks = set()
-        self.clingo_schedule = list()
+        self.clingo_schedule = dict()
 
     def initialize(self, preprocess_time_limit: int):
-        global environment_file
         with open(environment_file, "w") as f: # write environment information into facts
             f.write(f"% preprocess time limit: {preprocess_time_limit} ms\n")
             f.write("#program environment.\n")
@@ -54,9 +53,9 @@ class pyTaskScheduler:
 
         for atom in m.symbols(shown=True):
             args = atom.arguments
-            if atom.name == "schedule": self.clingo_schedule.insert(args[0].number, args[1].number)
+            if atom.name == "schedule": self.clingo_schedule[args[0].number] = args[1].number
             elif atom.name == "free_agent":
-                self.clingo_schedule.insert(args[0].number, -1)
+                self.clingo_schedule[args[0].number] = -1
                 self.clingo_free_agents.add(args[0].number)
             elif atom.name == "free_task": self.clingo_free_tasks.add(args[0].number)
 
@@ -87,7 +86,6 @@ class pyTaskScheduler:
         return res
 
     def plan(self, time_limit: int) -> list:
-        global log_folder, log_prefix
         self.plan_calls += 1
         log_prog = log_prefix + str(self.plan_calls)
         log_file = log_folder + log_prog + ".lp"
@@ -103,9 +101,8 @@ class pyTaskScheduler:
             for a in range(len(self.env.new_freeagents)): f.write(f"new_freeagents({self.env.new_freeagents[a]}).\n")
 
             f.write(self.task_comment("% Task Pool:\n"))
-            for t in range(len(self.env.task_pool)):
-                task = self.env.task_pool[t]
-                if task.t_completed == -1 and task.t_revealed == 0:
+            for task in self.env.task_pool.values():
+                if task.t_completed == -1: # and task.t_revealed == 0:
                     f.write(f"task_id({task.task_id}).\n")
                     for l in range(len(task.locations)):
                         f.write(f"locations({task.task_id},{l},{task.locations[l]}).\n")
@@ -167,9 +164,10 @@ class pyTaskScheduler:
             if self.clingo_free_tasks: ok = False
             f.write(f"% Free Tasks match? {ok}\n")
 
-            if self.clingo_schedule == schedule: ok = True
+            c_schedule = [self.clingo_schedule[a] for a in sorted(self.clingo_schedule.keys())]
+            if c_schedule == schedule: ok = True
             else: ok = False
             f.write(f"% Schedules match? {ok}\n")
 
         # return schedule
-        return self.clingo_schedule
+        return c_schedule
