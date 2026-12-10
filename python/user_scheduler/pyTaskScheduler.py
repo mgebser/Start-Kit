@@ -56,7 +56,7 @@ class pyTaskScheduler:
             args = atom.arguments
             if atom.name == "schedule": self.clingo_schedule.insert(args[0].number, args[1].number)
             elif atom.name == "free_agent":
-#                self.clingo_schedule.insert(args[0].number, -1)
+                self.clingo_schedule.insert(args[0].number, -1)
                 self.clingo_free_agents.add(args[0].number)
             elif atom.name == "free_task": self.clingo_free_tasks.add(args[0].number)
 
