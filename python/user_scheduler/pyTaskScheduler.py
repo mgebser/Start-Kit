@@ -9,12 +9,15 @@ import MAPF
 import clingo
 from clingo import Function, Number, String, Tuple_
 
-# File for printing static environment information
-environment_file = "python/environment.lp"
+# File for logging static environment information
+environment_file = "python/user_scheduler/log/environment.lp"
 
-# Folder and file prefix for logging calls to plan
+# Folder and file prefix for logging states at calls to plan
 log_folder = "python/user_scheduler/log/"
 log_prefix = "plan_"
+
+# Scheduler encoding file
+scheduler_file = "python/user_scheduler/scheduler.lp"
 
 class pyTaskScheduler:
     def __init__(self):
@@ -22,6 +25,9 @@ class pyTaskScheduler:
         self.free_agents = set()
         self.free_tasks = set()
         self.plan_calls = 0 # track number of calls to plan function
+        self.clingo_free_agents = set() # for reproducing default schedule(s)
+        self.clingo_free_tasks = set()
+        self.clingo_schedule = list()
 
     def initialize(self, preprocess_time_limit: int):
         global environment_file
@@ -40,6 +46,19 @@ class pyTaskScheduler:
             f.write(f"min_planner_communication_time({self.env.min_planner_communication_time}).\n")
             f.write(f"action_time({self.env.action_time}).\n")
             f.write(f"max_counter({self.env.max_counter}).\n")
+
+    def on_model(self, m): # record clingo model
+        self.clingo_free_agents.clear()
+        self.clingo_free_tasks.clear()
+        self.clingo_schedule.clear()
+
+        for atom in m.symbols(shown=True):
+            args = atom.arguments
+            if atom.name == "schedule": self.clingo_schedule.insert(args[0].number, args[1].number)
+            elif atom.name == "free_agent":
+#                self.clingo_schedule.insert(args[0].number, -1)
+                self.clingo_free_agents.add(args[0].number)
+            elif atom.name == "free_task": self.clingo_free_tasks.add(args[0].number)
 
     def task_comment(self, header: String) -> String:
         res = header
@@ -73,7 +92,7 @@ class pyTaskScheduler:
         log_prog = log_prefix + str(self.plan_calls)
         log_file = log_folder + log_prog + ".lp"
 
-        with open(log_file, "w") as f: # write logging information into facts
+        with open(log_file, "w") as f: # write available state information into facts
             f.write(f"% time limit: {time_limit} ms\n")
             f.write(f"#program {log_prog}.\n")
             f.write(f"system_timestep({self.env.system_timestep}).\n")
@@ -105,6 +124,7 @@ class pyTaskScheduler:
             f.write(self.state_comment("% Current States:\n", "curr_"))
             for a in range(len(self.env.curr_states)): f.write(self.state_facts(a, "curr_", self.env.curr_states[a]))
 
+        # default scheduler implementation
         self.free_agents.update(self.env.new_freeagents)
         self.free_tasks.update(self.env.new_tasks)
 
@@ -124,4 +144,32 @@ class pyTaskScheduler:
         for a in assigned_agents:
             self.free_agents.discard(a)
 
-        return schedule
+        # reconstruct default schedule(s) using clingo
+        ctl = clingo.Control()
+        ctl.load(environment_file)
+        ctl.load(log_file)
+        ctl.load(scheduler_file)
+        ctl.ground([("base", []), ("environment", []), (log_prog, [])])
+        ctl.solve(on_model = self.on_model)
+
+        with open(log_file, "a") as f: # verify reconstructed default schedule(s)
+            ok = True
+            for a in self.free_agents:
+                if a in self.clingo_free_agents: self.clingo_free_agents.discard(a)
+                else: ok = False
+            if self.clingo_free_agents: ok = False
+            f.write(f"% Free Agents match? {ok}\n")
+
+            ok = True
+            for t in self.free_tasks:
+                if t in self.clingo_free_tasks: self.clingo_free_tasks.discard(t)
+                else: ok = False
+            if self.clingo_free_tasks: ok = False
+            f.write(f"% Free Tasks match? {ok}\n")
+
+            if self.clingo_schedule == schedule: ok = True
+            else: ok = False
+            f.write(f"% Schedules match? {ok}\n")
+
+        # return schedule
+        return self.clingo_schedule
