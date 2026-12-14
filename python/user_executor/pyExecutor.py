@@ -87,4 +87,4 @@ class pyExecutor:
         if c_commands != commands:
             with open(executor_file, "a") as f: f.write("% Commands match? False\n")
 
-        return commands
+        return c_commands
