@@ -1,4 +1,4 @@
-% Create external atoms for command ExecutionCommand
+% Create external atoms for next commands
 
 #program next_command(a).
 
